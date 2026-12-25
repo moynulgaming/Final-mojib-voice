@@ -1,0 +1,6 @@
+{
+  "name": "Mojib Voice",
+  "description": "AMOLED custom voice library, ZIP sound pack importer with JSON metadata, image thumbnails, and floating overlay soundboard by Moynul Gaming.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

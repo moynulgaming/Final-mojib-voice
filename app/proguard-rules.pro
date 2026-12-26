@@ -1,21 +1,31 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# Mojib Voice R8 / ProGuard keep rules
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Keep entry points
+-keep class com.example.MojibVoiceApp { *; }
+-keep class com.example.MainActivity { *; }
+-keep class com.example.service.FloatingVoiceService { *; }
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Keep Room database, entities, and generated implementations
+-keep class * extends androidx.room.RoomDatabase
+-keep @androidx.room.Entity class com.example.data.local.** { *; }
+-keepclassmembers class com.example.data.local.** { *; }
+-dontwarn androidx.room.paging.**
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Keep DataStore preferences protobuf/reflection safe
+-keepclassmembers class * extends androidx.datastore.preferences.protobuf.GeneratedMessageLite {
+    <fields>;
+}
+
+# OkHttp & optional platform warnings
+-dontwarn okhttp3.**
+-dontwarn okio.**
+-dontwarn org.conscrypt.**
+-dontwarn org.bouncycastle.**
+-dontwarn org.openjsse.**
+-dontwarn javax.annotation.**
+
+# Coil
+-dontwarn coil.**
+
+# Coroutines
+-dontwarn kotlinx.coroutines.debug.**

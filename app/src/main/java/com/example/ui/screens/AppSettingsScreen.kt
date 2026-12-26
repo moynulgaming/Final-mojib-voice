@@ -83,6 +83,8 @@ fun AppSettingsScreen(
     onCleanStorage: () -> Unit,
     onClearHistory: () -> Unit,
     onSetGlobalVolume: (Float) -> Unit,
+    onSetRepeatEnabled: (Boolean) -> Unit,
+    onSetAutoPlayNext: (Boolean) -> Unit,
     onSetRememberLastPlayed: (Boolean) -> Unit,
     onSetLowRamMode: (Boolean) -> Unit,
     onSetBatteryFriendlyService: (Boolean) -> Unit,
@@ -221,8 +223,20 @@ fun AppSettingsScreen(
                     )
                 )
                 SettingSwitchRow(
+                    title = "Repeat Current Track",
+                    subtitle = "Off by default — audio plays once unless enabled",
+                    checked = prefs.repeatEnabled,
+                    onCheckedChange = onSetRepeatEnabled
+                )
+                SettingSwitchRow(
+                    title = "Auto-Play Next in Queue",
+                    subtitle = "Off by default — prevents automatic replay/chaining",
+                    checked = prefs.autoPlayNext,
+                    onCheckedChange = onSetAutoPlayNext
+                )
+                SettingSwitchRow(
                     title = "Remember Last Played",
-                    subtitle = "Restore your previous voice in the mini player on launch",
+                    subtitle = "Restore your previous voice in the mini player without auto-playing",
                     checked = prefs.rememberLastPlayed,
                     onCheckedChange = onSetRememberLastPlayed
                 )

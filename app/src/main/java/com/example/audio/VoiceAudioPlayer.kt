@@ -12,6 +12,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,7 +33,11 @@ data class PlaybackState(
     val volume: Float = 1.0f,
     val speed: Float = 1.0f,
     val globalVolume: Float = 1.0f,
-    val cleanMixMode: Boolean = true,
+    val repeatEnabled: Boolean = false,
+    val autoPlayNext: Boolean = false,
+    val outputMode: AudioOutputMode = AudioOutputMode.LOCAL_PREVIEW,
+    val transmissionState: TransmissionState = TransmissionState.IDLE,
+    val routingReport: AudioRoutingReport = AudioRoutingReport(),
     val sleepTimerRemainingMs: Long = 0L,
     val queue: List<VoiceItemEntity> = emptyList(),
     val queueIndex: Int = -1,
@@ -50,37 +55,106 @@ class VoiceAudioPlayer(
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
     private val playToken = AtomicInteger(0)
+    private val playerLock = Any()
 
     private var mediaPlayer: MediaPlayer? = null
     private var focusRequest: AudioFocusRequest? = null
     private var progressJob: Job? = null
     private var sleepTimerJob: Job? = null
     private var isPrepared = false
+    private var resumedAfterCallPause = false
 
-    private val _state = MutableStateFlow(PlaybackState())
+    private val _state = MutableStateFlow(
+        PlaybackState(routingReport = AudioRoutingManager.inspect(context, AudioOutputMode.LOCAL_PREVIEW))
+    )
     val state: StateFlow<PlaybackState> = _state.asStateFlow()
 
     private val musicAttributes: AudioAttributes
         get() = AudioAttributes.Builder()
             .setUsage(AudioAttributes.USAGE_MEDIA)
-            // CONTENT_TYPE_MUSIC avoids narrowband speech/AGC processing that degrades background audio
             .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
             .build()
 
+    // Always respect system audio focus changes and phone call interruptions
     private val focusChangeListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
-                if (!_state.value.cleanMixMode) {
-                    applyVolume(duckFactor = 0.35f)
+                applyVolume(duckFactor = 0.30f)
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                applyVolume(duckFactor = 1.0f)
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                // Phone calls, alarms, or voice assistants — pause cleanly and never auto-restart
+                if (_state.value.isPlaying) {
+                    resumedAfterCallPause = false
+                    pauseInternal(
+                        transmissionOverride = if (isCallActive()) {
+                            TransmissionState.PAUSED_FOR_CALL
+                        } else {
+                            _state.value.transmissionState
+                        },
+                        message = if (isCallActive()) "Paused due to incoming/active phone call" else null
+                    )
                 }
             }
-            AudioManager.AUDIOFOCUS_GAIN -> applyVolume(duckFactor = 1.0f)
             AudioManager.AUDIOFOCUS_LOSS -> {
-                if (!_state.value.cleanMixMode) {
-                    stop()
-                }
+                // Permanent focus loss — stop and release immediately
+                stop()
             }
         }
+    }
+
+    fun refreshRoutingReport(): AudioRoutingReport {
+        val report = AudioRoutingManager.inspect(context, _state.value.outputMode)
+        _state.update { s ->
+            val nextTransmission = when {
+                report.isInCallOrRing && s.isPlaying -> TransmissionState.PAUSED_FOR_CALL
+                s.outputMode == AudioOutputMode.GAME_VOICE_CHAT && !report.canTransmitToVoiceChat ->
+                    TransmissionState.UNAVAILABLE
+                s.outputMode == AudioOutputMode.LOCAL_PREVIEW && s.transmissionState == TransmissionState.UNAVAILABLE ->
+                    TransmissionState.IDLE
+                else -> s.transmissionState
+            }
+            s.copy(routingReport = report, transmissionState = nextTransmission)
+        }
+        return report
+    }
+
+    fun setOutputMode(mode: AudioOutputMode) {
+        val report = AudioRoutingManager.inspect(context, mode)
+        val currentlyPlaying = _state.value.isPlaying || _state.value.isPaused
+        if (mode == AudioOutputMode.GAME_VOICE_CHAT && !report.canTransmitToVoiceChat) {
+            // Stop any active speaker playback immediately when switching to Game Voice Chat
+            if (currentlyPlaying) {
+                stop()
+            }
+            _state.update {
+                it.copy(
+                    outputMode = mode,
+                    routingReport = report,
+                    transmissionState = TransmissionState.UNAVAILABLE,
+                    errorMessage = null
+                )
+            }
+        } else {
+            _state.update {
+                it.copy(
+                    outputMode = mode,
+                    routingReport = report,
+                    transmissionState = TransmissionState.IDLE,
+                    errorMessage = null
+                )
+            }
+        }
+    }
+
+    fun setRepeatEnabled(enabled: Boolean) {
+        _state.update { it.copy(repeatEnabled = enabled) }
+    }
+
+    fun setAutoPlayNext(enabled: Boolean) {
+        _state.update { it.copy(autoPlayNext = enabled) }
     }
 
     fun setGlobalVolume(vol: Float) {
@@ -89,14 +163,73 @@ class VoiceAudioPlayer(
         applyVolume()
     }
 
-    fun setCleanMixMode(enabled: Boolean) {
-        _state.update { it.copy(cleanMixMode = enabled) }
-        applyVolume()
-    }
-
     fun toggleMute() {
         _state.update { it.copy(isMuted = !it.isMuted) }
         applyVolume()
+    }
+
+    fun startTransmission(voice: VoiceItemEntity? = _state.value.currentVoice) {
+        val report = AudioRoutingManager.inspect(context, AudioOutputMode.GAME_VOICE_CHAT)
+        _state.update { it.copy(outputMode = AudioOutputMode.GAME_VOICE_CHAT, routingReport = report) }
+
+        if (report.isInCallOrRing) {
+            stop()
+            _state.update {
+                it.copy(
+                    transmissionState = TransmissionState.PAUSED_FOR_CALL,
+                    errorMessage = "Transmission blocked during an active phone call."
+                )
+            }
+            return
+        }
+
+        if (!report.canTransmitToVoiceChat) {
+            // NEVER fall back silently to local speaker while claiming to transmit!
+            stop()
+            _state.update {
+                it.copy(
+                    outputMode = AudioOutputMode.GAME_VOICE_CHAT,
+                    transmissionState = TransmissionState.UNAVAILABLE,
+                    routingReport = report,
+                    errorMessage = if (report.hasExternalUsbAudio) {
+                        "USB audio detected, but Android requires a physical mixer/loopback route for voice chat. Local speaker playback is blocked in Game Voice Chat mode."
+                    } else {
+                        "Direct game microphone injection is unsupported on this device (root alone does not provide a virtual mic sink). Local speaker playback is blocked to avoid unintended speaker output."
+                    }
+                )
+            }
+            return
+        }
+
+        if (voice != null) {
+            playVoice(
+                voice = voice,
+                queue = _state.value.queue.ifEmpty { listOf(voice) },
+                queueIndex = _state.value.queueIndex.coerceAtLeast(0),
+                isTransmission = true
+            )
+        }
+    }
+
+    fun stopTransmission() {
+        playToken.incrementAndGet()
+        releasePlayer()
+        abandonAudioFocus()
+        val report = AudioRoutingManager.inspect(context, _state.value.outputMode)
+        _state.update {
+            it.copy(
+                isPlaying = false,
+                isPaused = false,
+                positionMs = 0L,
+                routingReport = report,
+                transmissionState = if (it.outputMode == AudioOutputMode.GAME_VOICE_CHAT && !report.canTransmitToVoiceChat) {
+                    TransmissionState.UNAVAILABLE
+                } else {
+                    TransmissionState.IDLE
+                },
+                errorMessage = null
+            )
+        }
     }
 
     fun toggleOrPlayVoice(voice: VoiceItemEntity, queue: List<VoiceItemEntity> = listOf(voice)) {
@@ -106,10 +239,61 @@ class VoiceAudioPlayer(
             return
         }
         val index = queue.indexOfFirst { it.id == voice.id }.coerceAtLeast(0)
-        playVoice(voice, queue, index)
+        if (s.outputMode == AudioOutputMode.GAME_VOICE_CHAT) {
+            _state.update { it.copy(currentVoice = voice, queue = queue, queueIndex = index) }
+            startTransmission(voice)
+        } else {
+            playVoice(voice, queue, index)
+        }
     }
 
-    fun playVoice(voice: VoiceItemEntity, queue: List<VoiceItemEntity> = listOf(voice), queueIndex: Int = 0) {
+    fun playVoice(
+        voice: VoiceItemEntity,
+        queue: List<VoiceItemEntity> = listOf(voice),
+        queueIndex: Int = 0,
+        isTransmission: Boolean = false
+    ) {
+        val s = _state.value
+        val activeMode = if (isTransmission) AudioOutputMode.GAME_VOICE_CHAT else s.outputMode
+        val report = AudioRoutingManager.inspect(context, activeMode)
+
+        // Guard 1: Refuse local speaker fallback when Game Voice Chat mode is active without hardware routing
+        if (activeMode == AudioOutputMode.GAME_VOICE_CHAT && !report.canTransmitToVoiceChat) {
+            releasePlayer()
+            abandonAudioFocus()
+            _state.update {
+                it.copy(
+                    currentVoice = voice,
+                    isPlaying = false,
+                    isPaused = false,
+                    positionMs = 0L,
+                    queue = queue,
+                    queueIndex = queueIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0)),
+                    routingReport = report,
+                    transmissionState = TransmissionState.UNAVAILABLE,
+                    errorMessage = "Audio routing unavailable for Game Voice Chat. Switch to Local Preview to hear this file on your speaker/headset."
+                )
+            }
+            return
+        }
+
+        // Guard 2: Do not play over an active cellular phone call or ringtone
+        if (report.isInCallOrRing) {
+            releasePlayer()
+            abandonAudioFocus()
+            _state.update {
+                it.copy(
+                    currentVoice = voice,
+                    isPlaying = false,
+                    isPaused = false,
+                    routingReport = report,
+                    transmissionState = TransmissionState.PAUSED_FOR_CALL,
+                    errorMessage = "Playback blocked during an active phone call or ringtone."
+                )
+            }
+            return
+        }
+
         val file = File(voice.filePath)
         if (!file.exists()) {
             _state.update {
@@ -139,11 +323,23 @@ class VoiceAudioPlayer(
                 speed = effectiveSpeed,
                 queue = queue,
                 queueIndex = queueIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0)),
+                routingReport = report,
+                transmissionState = if (isTransmission) TransmissionState.ACTIVE else TransmissionState.IDLE,
                 errorMessage = null
             )
         }
 
-        requestCleanAudioFocus()
+        val focusResult = requestAudioFocus()
+        if (focusResult == AudioManager.AUDIOFOCUS_REQUEST_FAILED) {
+            _state.update {
+                it.copy(
+                    isPlaying = false,
+                    isPaused = false,
+                    errorMessage = "Unable to obtain audio focus right now."
+                )
+            }
+            return
+        }
 
         try {
             val mp = MediaPlayer().apply {
@@ -158,7 +354,22 @@ class VoiceAudioPlayer(
                         }
                         return@setOnPreparedListener
                     }
-                    isPrepared = true
+                    if (isCallActive()) {
+                        releasePlayer()
+                        abandonAudioFocus()
+                        _state.update {
+                            it.copy(
+                                isPlaying = false,
+                                isPaused = false,
+                                transmissionState = TransmissionState.PAUSED_FOR_CALL,
+                                errorMessage = "Playback stopped: phone call started."
+                            )
+                        }
+                        return@setOnPreparedListener
+                    }
+                    synchronized(playerLock) {
+                        isPrepared = true
+                    }
                     applyVolumeOnPlayer(player, effectiveVolume, _state.value.globalVolume, _state.value.isMuted)
                     applySpeed(player, effectiveSpeed)
                     player.start()
@@ -184,11 +395,13 @@ class VoiceAudioPlayer(
                 }
                 setOnErrorListener { _, what, extra ->
                     if (token == playToken.get()) {
+                        releasePlayer()
                         abandonAudioFocus()
                         _state.update {
                             it.copy(
                                 isPlaying = false,
                                 isPaused = false,
+                                transmissionState = TransmissionState.IDLE,
                                 errorMessage = "Playback error ($what/$extra)"
                             )
                         }
@@ -197,13 +410,17 @@ class VoiceAudioPlayer(
                 }
                 prepareAsync()
             }
-            mediaPlayer = mp
+            synchronized(playerLock) {
+                mediaPlayer = mp
+            }
         } catch (e: Exception) {
+            releasePlayer()
             abandonAudioFocus()
             _state.update {
                 it.copy(
                     isPlaying = false,
                     isPaused = false,
+                    transmissionState = TransmissionState.IDLE,
                     errorMessage = e.message ?: "Unable to play audio file"
                 )
             }
@@ -216,33 +433,71 @@ class VoiceAudioPlayer(
         playVoice(voices[idx], voices, idx)
     }
 
-    fun togglePlayPause() {
-        val current = mediaPlayer
-        if (current == null || !isPrepared) {
-            _state.value.currentVoice?.let {
-                playVoice(
-                    it,
-                    _state.value.queue.ifEmpty { listOf(it) },
-                    _state.value.queueIndex.coerceAtLeast(0)
-                )
+    fun playExplicit() {
+        val s = _state.value
+        val current = synchronized(playerLock) { mediaPlayer }
+        val prepared = synchronized(playerLock) { isPrepared }
+        if (current != null && prepared && s.isPaused) {
+            if (isCallActive()) {
+                _state.update {
+                    it.copy(
+                        transmissionState = TransmissionState.PAUSED_FOR_CALL,
+                        errorMessage = "Playback blocked during an active phone call."
+                    )
+                }
+                return
             }
-            return
-        }
-        try {
-            if (current.isPlaying) {
-                current.pause()
-                progressJob?.cancel()
-                abandonAudioFocus()
-                _state.update { it.copy(isPlaying = false, isPaused = true) }
-            } else {
-                requestCleanAudioFocus()
+            if (s.outputMode == AudioOutputMode.GAME_VOICE_CHAT && !AudioRoutingManager.inspect(context, s.outputMode).canTransmitToVoiceChat) {
+                stopTransmission()
+                return
+            }
+            runCatching {
+                requestAudioFocus()
                 applyVolume()
                 current.start()
                 _state.update { it.copy(isPlaying = true, isPaused = false, errorMessage = null) }
                 startProgressPolling()
             }
-        } catch (_: Exception) {
-            _state.value.currentVoice?.let { playVoice(it) }
+            return
+        }
+        s.currentVoice?.let {
+            playVoice(it, s.queue.ifEmpty { listOf(it) }, s.queueIndex.coerceAtLeast(0))
+        }
+    }
+
+    fun pause() {
+        pauseInternal()
+    }
+
+    private fun pauseInternal(
+        transmissionOverride: TransmissionState? = null,
+        message: String? = null
+    ) {
+        val current = synchronized(playerLock) { mediaPlayer } ?: return
+        val prepared = synchronized(playerLock) { isPrepared }
+        if (!prepared) return
+        runCatching {
+            if (current.isPlaying) {
+                current.pause()
+            }
+        }
+        progressJob?.cancel()
+        abandonAudioFocus()
+        _state.update {
+            it.copy(
+                isPlaying = false,
+                isPaused = true,
+                transmissionState = transmissionOverride ?: it.transmissionState,
+                errorMessage = message ?: it.errorMessage
+            )
+        }
+    }
+
+    fun togglePlayPause() {
+        if (_state.value.isPlaying) {
+            pause()
+        } else {
+            playExplicit()
         }
     }
 
@@ -251,19 +506,28 @@ class VoiceAudioPlayer(
         playToken.incrementAndGet()
         releasePlayer()
         abandonAudioFocus()
+        val s = _state.value
+        val report = AudioRoutingManager.inspect(context, s.outputMode)
         _state.update {
             it.copy(
                 isPlaying = false,
                 isPaused = false,
                 positionMs = 0L,
+                routingReport = report,
+                transmissionState = if (it.outputMode == AudioOutputMode.GAME_VOICE_CHAT && !report.canTransmitToVoiceChat) {
+                    TransmissionState.UNAVAILABLE
+                } else {
+                    TransmissionState.IDLE
+                },
                 errorMessage = null
             )
         }
     }
 
     fun seekTo(positionMs: Long) {
-        val mp = mediaPlayer ?: return
-        if (!isPrepared) return
+        val mp = synchronized(playerLock) { mediaPlayer } ?: return
+        val prepared = synchronized(playerLock) { isPrepared }
+        if (!prepared) return
         val target = positionMs.coerceIn(0L, _state.value.durationMs.coerceAtLeast(0L))
         runCatching {
             mp.seekTo(target.toInt())
@@ -280,8 +544,9 @@ class VoiceAudioPlayer(
     fun setSpeed(speed: Float) {
         val clamped = speed.coerceIn(0.5f, 2.0f)
         _state.update { it.copy(speed = clamped) }
-        if (isPrepared) {
-            mediaPlayer?.let { applySpeed(it, clamped) }
+        val prepared = synchronized(playerLock) { isPrepared }
+        if (prepared) {
+            synchronized(playerLock) { mediaPlayer }?.let { applySpeed(it, clamped) }
         }
     }
 
@@ -328,11 +593,17 @@ class VoiceAudioPlayer(
         _state.update { it.copy(errorMessage = null) }
     }
 
+    /**
+     * Loads metadata for the last played voice into the idle player WITHOUT auto-playing.
+     */
     fun loadIdleVoice(voice: VoiceItemEntity) {
         if (_state.value.currentVoice == null) {
             _state.update {
                 it.copy(
                     currentVoice = voice,
+                    isPlaying = false,
+                    isPaused = false,
+                    positionMs = 0L,
                     durationMs = voice.durationMs,
                     volume = voice.volume,
                     speed = voice.speed,
@@ -354,21 +625,46 @@ class VoiceAudioPlayer(
     private fun handleCompletion(finished: VoiceItemEntity) {
         val s = _state.value
         onPlaybackFinished(finished)
-        if (s.queue.size > 1 && s.queueIndex < s.queue.lastIndex) {
-            val nextIdx = s.queueIndex + 1
-            playVoice(s.queue[nextIdx], s.queue, nextIdx)
-        } else {
-            progressJob?.cancel()
-            abandonAudioFocus()
-            _state.update {
-                it.copy(isPlaying = false, isPaused = false, positionMs = 0L)
+
+        // NEVER automatically replay or advance unless the user explicitly enabled it!
+        when {
+            s.repeatEnabled -> {
+                playVoice(finished, s.queue.ifEmpty { listOf(finished) }, s.queueIndex.coerceAtLeast(0))
+            }
+            s.autoPlayNext && s.queue.size > 1 && s.queueIndex < s.queue.lastIndex -> {
+                val nextIdx = s.queueIndex + 1
+                playVoice(s.queue[nextIdx], s.queue, nextIdx)
+            }
+            else -> {
+                releasePlayer()
+                abandonAudioFocus()
+                _state.update {
+                    it.copy(
+                        isPlaying = false,
+                        isPaused = false,
+                        positionMs = 0L,
+                        transmissionState = if (it.outputMode == AudioOutputMode.GAME_VOICE_CHAT && !it.routingReport.canTransmitToVoiceChat) {
+                            TransmissionState.UNAVAILABLE
+                        } else {
+                            TransmissionState.IDLE
+                        }
+                    )
+                }
             }
         }
     }
 
+    private fun isCallActive(): Boolean {
+        val mode = runCatching { audioManager.mode }.getOrDefault(AudioManager.MODE_NORMAL)
+        return mode == AudioManager.MODE_IN_CALL ||
+            mode == AudioManager.MODE_RINGTONE ||
+            (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && mode == AudioManager.MODE_CALL_SCREENING)
+    }
+
     private fun applyVolume(duckFactor: Float = 1.0f) {
-        val mp = mediaPlayer ?: return
-        if (!isPrepared) return
+        val mp = synchronized(playerLock) { mediaPlayer } ?: return
+        val prepared = synchronized(playerLock) { isPrepared }
+        if (!prepared) return
         val s = _state.value
         applyVolumeOnPlayer(mp, s.volume, s.globalVolume, s.isMuted, duckFactor)
     }
@@ -381,7 +677,6 @@ class VoiceAudioPlayer(
         duckFactor: Float = 1.0f
     ) {
         val linear = if (muted) 0f else (voiceVol * globalVol * duckFactor).coerceIn(0f, 1f)
-        // Gentle perceptual curve keeps low monitor levels quiet and prevents clipping distortion
         val scaled = if (linear <= 0f) 0f else (linear * linear).coerceIn(0.01f, 1.0f)
         runCatching { player.setVolume(scaled, scaled) }
     }
@@ -399,8 +694,8 @@ class VoiceAudioPlayer(
         }
     }
 
-    private fun requestCleanAudioFocus() {
-        runCatching {
+    private fun requestAudioFocus(): Int {
+        return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                     .setAudioAttributes(musicAttributes)
@@ -417,7 +712,7 @@ class VoiceAudioPlayer(
                     AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK
                 )
             }
-        }
+        }.getOrDefault(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
     }
 
     private fun abandonAudioFocus() {
@@ -436,13 +731,24 @@ class VoiceAudioPlayer(
         progressJob?.cancel()
         progressJob = scope.launch {
             while (isActive) {
-                val mp = mediaPlayer
-                if (mp != null && isPrepared && _state.value.isPlaying) {
+                // Stop immediately if a cellular call starts even on OEM ROMs that skip focus loss
+                if (_state.value.isPlaying && isCallActive()) {
+                    pauseInternal(
+                        transmissionOverride = TransmissionState.PAUSED_FOR_CALL,
+                        message = "Paused due to incoming/active phone call"
+                    )
+                    break
+                }
+                val mp = synchronized(playerLock) { mediaPlayer }
+                val prepared = synchronized(playerLock) { isPrepared }
+                if (mp != null && prepared && _state.value.isPlaying) {
                     runCatching {
                         val pos = mp.currentPosition.toLong().coerceAtLeast(0L)
                         val dur = mp.duration.toLong().coerceAtLeast(_state.value.durationMs)
                         _state.update { it.copy(positionMs = pos, durationMs = dur) }
                     }
+                } else {
+                    break
                 }
                 delay(250L)
             }
@@ -451,15 +757,18 @@ class VoiceAudioPlayer(
 
     private fun releasePlayer() {
         progressJob?.cancel()
-        isPrepared = false
-        mediaPlayer?.let { mp ->
-            runCatching {
-                if (mp.isPlaying) mp.stop()
-                mp.reset()
-                mp.release()
+        progressJob = null
+        synchronized(playerLock) {
+            isPrepared = false
+            mediaPlayer?.let { mp ->
+                runCatching {
+                    if (mp.isPlaying) mp.stop()
+                }
+                runCatching { mp.reset() }
+                runCatching { mp.release() }
             }
+            mediaPlayer = null
         }
-        mediaPlayer = null
     }
 
     fun release() {
@@ -467,5 +776,6 @@ class VoiceAudioPlayer(
         sleepTimerJob?.cancel()
         releasePlayer()
         abandonAudioFocus()
+        scope.cancel()
     }
 }

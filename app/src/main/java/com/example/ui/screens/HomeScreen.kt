@@ -65,7 +65,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.audio.AudioOutputMode
 import com.example.audio.PlaybackState
+import com.example.audio.TransmissionState
 import com.example.data.local.VoiceCategoryEntity
 import com.example.data.local.VoiceItemEntity
 import com.example.data.local.VoiceProfileEntity
@@ -413,7 +415,14 @@ fun HomeScreen(
                         )
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
-                            text = "Clean Mix Audio active • Full-quality background focus (Android restricts third-party apps from muting only the listener while injecting into call/game mics).",
+                            text = when {
+                                playback.transmissionState == TransmissionState.PAUSED_FOR_CALL ->
+                                    "Audio paused • Active phone call detected"
+                                playback.outputMode == AudioOutputMode.GAME_VOICE_CHAT ->
+                                    "Game Voice Chat mode • ${playback.routingReport.shortStatus} (speaker output blocked)"
+                                else ->
+                                    "${playback.routingReport.shortStatus} • Auto-play OFF"
+                            },
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

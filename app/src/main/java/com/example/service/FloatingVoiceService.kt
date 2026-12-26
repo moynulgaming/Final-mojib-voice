@@ -19,6 +19,7 @@ import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.text.TextUtils
+import android.util.LruCache
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.MotionEvent
@@ -34,6 +35,8 @@ import androidx.core.app.NotificationCompat
 import com.example.MainActivity
 import com.example.MojibVoiceApp
 import com.example.R
+import com.example.audio.AudioOutputMode
+import com.example.audio.TransmissionState
 import com.example.data.local.VoiceCategoryEntity
 import com.example.data.local.VoiceItemEntity
 import com.example.data.prefs.AccentTheme
@@ -77,6 +80,7 @@ class FloatingVoiceService : Service() {
     private var muteBtnRef: TextView? = null
     private var volumeSeekRef: SeekBar? = null
     private var volumeLabelRef: TextView? = null
+    private var modeStatusRef: TextView? = null
     private var isDraggingVolume = false
 
     private var lastNotifKey: String = ""
@@ -84,7 +88,15 @@ class FloatingVoiceService : Service() {
     private var lastHighlightedPlaying: Boolean = false
     private var lastStructuralKey: String = ""
 
-    private val thumbnailCache = mutableMapOf<String, Bitmap>()
+    // Bounded LRU thumbnail cache (resized dynamically for Low RAM Mode)
+    private var thumbnailCache: LruCache<String, Bitmap> = createThumbCache(lowRam = false)
+
+    private fun createThumbCache(lowRam: Boolean): LruCache<String, Bitmap> {
+        val maxKb = if (lowRam) 1536 else 4096
+        return object : LruCache<String, Bitmap>(maxKb) {
+            override fun sizeOf(key: String, value: Bitmap): Int = (value.byteCount / 1024).coerceAtLeast(1)
+        }
+    }
 
     private val app: MojibVoiceApp
         get() = application as MojibVoiceApp
@@ -103,8 +115,14 @@ class FloatingVoiceService : Service() {
                 app.container.preferences.preferences.collectLatest { prefs ->
                     val prevProfile = currentPrefs.activeProfileId
                     val prevCollapsed = currentPrefs.popupCollapsedByDefault
+                    val prevLowRam = currentPrefs.lowRamMode
                     val prevStyleKey = structuralPrefsKey(prefs)
                     currentPrefs = prefs
+
+                    if (prevLowRam != prefs.lowRamMode) {
+                        thumbnailCache.evictAll()
+                        thumbnailCache = createThumbCache(prefs.lowRamMode)
+                    }
 
                     if (overlayView == null && Settings.canDrawOverlays(this@FloatingVoiceService)) {
                         isExpanded = !prefs.popupCollapsedByDefault
@@ -211,8 +229,9 @@ class FloatingVoiceService : Service() {
 
     override fun onDestroy() {
         _isRunning.value = false
+        app.container.audioPlayer.stop()
         removeOverlay()
-        thumbnailCache.clear()
+        thumbnailCache.evictAll()
         observeJob?.cancel()
         dataJob?.cancel()
         serviceScope.cancel()
@@ -336,6 +355,7 @@ class FloatingVoiceService : Service() {
         muteBtnRef = null
         volumeSeekRef = null
         volumeLabelRef = null
+        modeStatusRef = null
     }
 
     private fun dp(value: Int): Int = TypedValue.applyDimension(
@@ -350,18 +370,22 @@ class FloatingVoiceService : Service() {
     }
 
     private fun decodeThumbSmall(path: String): Bitmap? {
-        thumbnailCache[path]?.let { return it }
+        thumbnailCache.get(path)?.let { return it }
         val f = File(path)
         if (!f.exists()) return null
+        val maxDim = if (currentPrefs.lowRamMode) 96 else 144
         return runCatching {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeFile(f.absolutePath, bounds)
             var sample = 1
-            while (bounds.outWidth / sample > 160 || bounds.outHeight / sample > 160) {
+            while (bounds.outWidth / sample > maxDim || bounds.outHeight / sample > maxDim) {
                 sample *= 2
             }
-            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
-            BitmapFactory.decodeFile(f.absolutePath, opts)?.also { thumbnailCache[path] = it }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = if (currentPrefs.lowRamMode) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeFile(f.absolutePath, opts)?.also { thumbnailCache.put(path, it) }
         }.getOrNull()
     }
 
@@ -431,6 +455,20 @@ class FloatingVoiceService : Service() {
         if (!isDraggingVolume) {
             volumeSeekRef?.progress = (pb.globalVolume * 100).toInt()
         }
+        modeStatusRef?.apply {
+            val (label, color) = when {
+                pb.transmissionState == TransmissionState.UNAVAILABLE ->
+                    "Game Chat: Routing Unsupported (Speaker Blocked)" to Color.parseColor("#FFB74D")
+                pb.transmissionState == TransmissionState.PAUSED_FOR_CALL ->
+                    "Paused • Active Phone Call" to Color.parseColor("#FF8A80")
+                pb.outputMode == AudioOutputMode.GAME_VOICE_CHAT ->
+                    "Mode: Game Voice Chat • ${pb.transmissionState.label}" to accent
+                pb.isPlaying -> "Local Preview • Playing" to Color.parseColor("#00E676")
+                else -> "Local Preview • Tap tile to play" to Color.parseColor("#B0BEC5")
+            }
+            text = label
+            setTextColor(color)
+        }
     }
 
     private fun updateTileHighlightsInPlace(activeVoiceId: Long?, isPlaying: Boolean) {
@@ -482,6 +520,7 @@ class FloatingVoiceService : Service() {
             muteBtnRef = null
             volumeSeekRef = null
             volumeLabelRef = null
+            modeStatusRef = null
             gridScrollView = null
 
             val bubble = ImageView(this).apply {
@@ -574,6 +613,25 @@ class FloatingVoiceService : Service() {
         header.addView(collapseBtn)
         header.addView(closeBtn)
         panel.addView(header)
+
+        // Compact honest audio mode / transmission status strip
+        val statusStrip = TextView(this).apply {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f)
+            maxLines = 1
+            ellipsize = TextUtils.TruncateAt.END
+            background = GradientDrawable().apply {
+                cornerRadius = dp(8).toFloat()
+                setColor(Color.parseColor("#18FFFFFF"))
+            }
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { bottomMargin = dp(7) }
+        }
+        modeStatusRef = statusStrip
+        panel.addView(statusStrip)
+        updateControlsInPlace()
 
         // Category filter chips
         if (currentCategories.isNotEmpty()) {
@@ -911,6 +969,11 @@ class FloatingVoiceService : Service() {
 
         fun startOverlay(context: Context) {
             val intent = Intent(context, FloatingVoiceService::class.java).setAction(ACTION_SHOW_OVERLAY)
+            if (_isRunning.value) {
+                // Service already active — send standard command without spawning duplicate foreground startup
+                runCatching { context.startService(intent) }
+                return
+            }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
             } else {
@@ -919,7 +982,10 @@ class FloatingVoiceService : Service() {
         }
 
         fun stopService(context: Context) {
-            context.startService(Intent(context, FloatingVoiceService::class.java).setAction(ACTION_STOP))
+            if (!_isRunning.value) return
+            runCatching {
+                context.startService(Intent(context, FloatingVoiceService::class.java).setAction(ACTION_STOP))
+            }
         }
     }
 }

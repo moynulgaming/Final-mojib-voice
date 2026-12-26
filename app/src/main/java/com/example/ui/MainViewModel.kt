@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.MojibVoiceApp
+import com.example.audio.AudioOutputMode
 import com.example.audio.ImportResult
 import com.example.audio.PlaybackState
 import com.example.data.local.PlaybackHistoryEntity
@@ -162,6 +163,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun refreshCapabilities() {
         _capabilities.value = CompatibilityManager.inspect(getApplication())
+        player.refreshRoutingReport()
+    }
+
+    fun refreshAudioRouting() {
+        player.refreshRoutingReport()
     }
 
     fun refreshStorageStats() {
@@ -409,10 +415,36 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun togglePlayPause() = player.togglePlayPause()
+    fun playExplicit() = player.playExplicit()
+    fun pausePlayback() = player.pause()
     fun stopPlayback() = player.stop()
     fun seekTo(ms: Long) = player.seekTo(ms)
     fun playNext() = player.playNext()
     fun playPrevious() = player.playPrevious()
+
+    fun setRepeatEnabled(enabled: Boolean) {
+        player.setRepeatEnabled(enabled)
+        viewModelScope.launch { prefsRepo.setRepeatEnabled(enabled) }
+    }
+
+    fun setAutoPlayNext(enabled: Boolean) {
+        player.setAutoPlayNext(enabled)
+        viewModelScope.launch { prefsRepo.setAutoPlayNext(enabled) }
+    }
+
+    fun setAudioOutputMode(mode: AudioOutputMode) {
+        player.setOutputMode(mode)
+        viewModelScope.launch { prefsRepo.setAudioOutputMode(mode) }
+    }
+
+    fun startTransmission() {
+        player.startTransmission()
+        viewModelScope.launch { prefsRepo.setAudioOutputMode(AudioOutputMode.GAME_VOICE_CHAT) }
+    }
+
+    fun stopTransmission() {
+        player.stopTransmission()
+    }
 
     fun setCurrentVoiceVolume(volume: Float) {
         player.setVoiceVolume(volume)

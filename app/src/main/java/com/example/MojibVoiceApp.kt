@@ -33,6 +33,9 @@ class AppContainer(app: Application) {
                 preferences.setActiveProfileId(profile.id)
             }
             audioPlayer.setGlobalVolume(prefs.globalVolume)
+            audioPlayer.setRepeatEnabled(prefs.repeatEnabled)
+            audioPlayer.setAutoPlayNext(prefs.autoPlayNext)
+            audioPlayer.setOutputMode(prefs.audioOutputMode)
             if (prefs.rememberLastPlayed && prefs.lastPlayedVoiceId > 0L) {
                 repository.getVoice(prefs.lastPlayedVoiceId)?.let { last ->
                     audioPlayer.loadIdleVoice(last)

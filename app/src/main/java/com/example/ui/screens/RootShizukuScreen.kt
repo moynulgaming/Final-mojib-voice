@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
@@ -40,6 +41,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.audio.AudioRoutingReport
 import com.example.system.CompatibilityItem
 import com.example.system.CompatibilityState
 import com.example.system.SystemCapabilitySnapshot
@@ -50,6 +52,7 @@ import com.example.ui.theme.StatusWarning
 @Composable
 fun RootShizukuScreen(
     snapshot: SystemCapabilitySnapshot,
+    routingReport: AudioRoutingReport,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
     onOpenOverlaySettings: () -> Unit,
@@ -112,6 +115,44 @@ fun RootShizukuScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+        }
+
+        item {
+            GlassCard(accentGlow = MaterialTheme.colorScheme.primary) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Filled.GraphicEq, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text("Audio Routing Diagnostics", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                            Text(
+                                "Mode: ${routingReport.audioModeLabel} • ${routingReport.shortStatus}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (routingReport.canTransmitToVoiceChat) EmeraldPulse else StatusWarning
+                            )
+                        }
+                    }
+                    Text(
+                        text = routingReport.compatibilityDetail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (routingReport.detectedInputs.isNotEmpty()) {
+                        Text(
+                            text = "Inputs: ${routingReport.detectedInputs.joinToString(", ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                    if (routingReport.detectedOutputs.isNotEmpty()) {
+                        Text(
+                            text = "Outputs: ${routingReport.detectedOutputs.joinToString(", ")}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
         }

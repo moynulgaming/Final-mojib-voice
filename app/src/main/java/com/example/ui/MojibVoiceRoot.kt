@@ -175,6 +175,7 @@ fun MojibVoiceRoot(viewModel: MainViewModel) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshCapabilities()
+                viewModel.refreshAudioRouting()
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -524,6 +525,8 @@ fun MojibVoiceRoot(viewModel: MainViewModel) {
                                                 onCleanStorage = viewModel::cleanUnusedStorage,
                                                 onClearHistory = viewModel::clearHistory,
                                                 onSetGlobalVolume = viewModel::setGlobalVolume,
+                                                onSetRepeatEnabled = viewModel::setRepeatEnabled,
+                                                onSetAutoPlayNext = viewModel::setAutoPlayNext,
                                                 onSetRememberLastPlayed = viewModel::setRememberLastPlayed,
                                                 onSetLowRamMode = viewModel::setLowRamMode,
                                                 onSetBatteryFriendlyService = viewModel::setBatteryFriendlyService,
@@ -545,7 +548,8 @@ fun MojibVoiceRoot(viewModel: MainViewModel) {
                                             AudioPlayerScreen(
                                                 playback = playback,
                                                 onBack = { navController.popBackStack() },
-                                                onTogglePlayPause = viewModel::togglePlayPause,
+                                                onPlay = viewModel::playExplicit,
+                                                onPause = viewModel::pausePlayback,
                                                 onStop = viewModel::stopPlayback,
                                                 onPrevious = viewModel::playPrevious,
                                                 onNext = viewModel::playNext,
@@ -553,6 +557,10 @@ fun MojibVoiceRoot(viewModel: MainViewModel) {
                                                 onSetVolume = viewModel::setCurrentVoiceVolume,
                                                 onSetSpeed = viewModel::setCurrentVoiceSpeed,
                                                 onSetSleepTimer = viewModel::setSleepTimer,
+                                                onToggleRepeat = { viewModel.setRepeatEnabled(!playback.repeatEnabled) },
+                                                onSetOutputMode = viewModel::setAudioOutputMode,
+                                                onStartTransmission = viewModel::startTransmission,
+                                                onStopTransmission = viewModel::stopTransmission,
                                                 onToggleFavorite = viewModel::toggleFavorite,
                                                 onAttachImage = { launchImagePickerForVoice(it) }
                                             )
@@ -560,6 +568,7 @@ fun MojibVoiceRoot(viewModel: MainViewModel) {
                                         composable(MojibRoutes.COMPATIBILITY) {
                                             RootShizukuScreen(
                                                 snapshot = capabilities,
+                                                routingReport = playback.routingReport,
                                                 onBack = { navController.popBackStack() },
                                                 onRefresh = viewModel::refreshCapabilities,
                                                 onOpenOverlaySettings = { CompatibilityManager.openOverlaySettings(context) },

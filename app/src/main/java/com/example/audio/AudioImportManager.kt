@@ -375,7 +375,6 @@ class AudioImportManager(
         runCatching {
             val voices = repository.getVoices(profileId)
             val categories = repository.getCategories(profileId).associateBy { it.id }
-            val playlists = repository.observePlaylists(profileId) // unused
             val voicesArray = JSONArray()
             val addedEntries = mutableSetOf<String>()
 

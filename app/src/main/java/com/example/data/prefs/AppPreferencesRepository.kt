@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.audio.AudioOutputMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -50,6 +51,9 @@ data class AppPreferences(
     val sleepTimerMinutes: Int = 0,
     val rememberLastPlayed: Boolean = true,
     val lastPlayedVoiceId: Long = -1L,
+    val repeatEnabled: Boolean = false,
+    val autoPlayNext: Boolean = false,
+    val audioOutputMode: AudioOutputMode = AudioOutputMode.LOCAL_PREVIEW,
     val popupSizeDp: Float = 260f,
     val popupAlpha: Float = 0.92f,
     val popupPosX: Int = 24,
@@ -79,6 +83,9 @@ class AppPreferencesRepository(private val context: Context) {
         val SLEEP_TIMER_MINUTES = intPreferencesKey("sleep_timer_minutes")
         val REMEMBER_LAST_PLAYED = booleanPreferencesKey("remember_last_played")
         val LAST_PLAYED_VOICE_ID = longPreferencesKey("last_played_voice_id")
+        val REPEAT_ENABLED = booleanPreferencesKey("repeat_enabled")
+        val AUTO_PLAY_NEXT = booleanPreferencesKey("auto_play_next")
+        val AUDIO_OUTPUT_MODE = stringPreferencesKey("audio_output_mode")
         val POPUP_SIZE_DP = floatPreferencesKey("popup_size_dp")
         val POPUP_ALPHA = floatPreferencesKey("popup_alpha")
         val POPUP_POS_X = intPreferencesKey("popup_pos_x")
@@ -110,6 +117,11 @@ class AppPreferencesRepository(private val context: Context) {
             sleepTimerMinutes = prefs[Keys.SLEEP_TIMER_MINUTES] ?: 0,
             rememberLastPlayed = prefs[Keys.REMEMBER_LAST_PLAYED] ?: true,
             lastPlayedVoiceId = prefs[Keys.LAST_PLAYED_VOICE_ID] ?: -1L,
+            repeatEnabled = prefs[Keys.REPEAT_ENABLED] ?: false,
+            autoPlayNext = prefs[Keys.AUTO_PLAY_NEXT] ?: false,
+            audioOutputMode = runCatching {
+                AudioOutputMode.valueOf(prefs[Keys.AUDIO_OUTPUT_MODE] ?: AudioOutputMode.LOCAL_PREVIEW.name)
+            }.getOrDefault(AudioOutputMode.LOCAL_PREVIEW),
             popupSizeDp = prefs[Keys.POPUP_SIZE_DP] ?: 260f,
             popupAlpha = prefs[Keys.POPUP_ALPHA] ?: 0.92f,
             popupPosX = prefs[Keys.POPUP_POS_X] ?: 24,
@@ -178,6 +190,18 @@ class AppPreferencesRepository(private val context: Context) {
 
     suspend fun setLastPlayedVoiceId(id: Long) = context.dataStore.edit {
         it[Keys.LAST_PLAYED_VOICE_ID] = id
+    }
+
+    suspend fun setRepeatEnabled(enabled: Boolean) = context.dataStore.edit {
+        it[Keys.REPEAT_ENABLED] = enabled
+    }
+
+    suspend fun setAutoPlayNext(enabled: Boolean) = context.dataStore.edit {
+        it[Keys.AUTO_PLAY_NEXT] = enabled
+    }
+
+    suspend fun setAudioOutputMode(mode: AudioOutputMode) = context.dataStore.edit {
+        it[Keys.AUDIO_OUTPUT_MODE] = mode.name
     }
 
     suspend fun setPopupSizeDp(size: Float) = context.dataStore.edit {

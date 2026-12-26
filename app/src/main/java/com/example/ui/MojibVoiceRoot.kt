@@ -80,10 +80,14 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.example.service.FloatingVoiceService
 import com.example.system.CompatibilityManager
+import com.example.system.UpdateCheckState
 import com.example.ui.components.GlassCard
 import com.example.ui.components.ImportSummaryDialog
 import com.example.ui.components.JsonManifestGuideDialog
 import com.example.ui.components.MiniPlayerBar
+import com.example.ui.components.UpdateAvailableDialog
+import com.example.ui.components.UpdateServerSetupDialog
+import com.example.ui.components.YouTubeSubscribePromptDialog
 import com.example.ui.screens.AboutDeveloperScreen
 import com.example.ui.screens.AppSettingsScreen
 import com.example.ui.screens.AudioPlayerScreen
@@ -147,11 +151,22 @@ fun MojibVoiceRoot(viewModel: MainViewModel) {
     val importResult by viewModel.lastImportResult.collectAsStateWithLifecycle()
     val capabilities by viewModel.capabilities.collectAsStateWithLifecycle()
     val storageStats by viewModel.storageStats.collectAsStateWithLifecycle()
+    val updateState by viewModel.updateState.collectAsStateWithLifecycle()
 
     var showSplash by rememberSaveable { mutableStateOf(true) }
     var showJsonGuide by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+    var showUpdateServerDialog by remember { mutableStateOf(false) }
+    var youtubePromptShownThisSession by rememberSaveable { mutableStateOf(false) }
     var pendingCategoryForImport by remember { mutableStateOf<Long?>(null) }
     var pendingVoiceIdForImage by remember { mutableStateOf<Long?>(null) }
+
+    val availableUpdate = (updateState as? UpdateCheckState.UpdateAvailable)?.info
+    LaunchedEffect(availableUpdate?.forceUpdate) {
+        if (availableUpdate?.forceUpdate == true) {
+            showUpdateDialog = true
+        }
+    }
 
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -400,6 +415,8 @@ fun MojibVoiceRoot(viewModel: MainViewModel) {
                                                 favorites = favorites,
                                                 recentlyPlayed = recentlyPlayed,
                                                 playback = playback,
+                                                capabilities = capabilities,
+                                                updateState = updateState,
                                                 isOverlayRunning = isOverlayRunning,
                                                 onSwitchProfile = viewModel::switchProfile,
                                                 onImportAudio = { launchAudioImport(null) },
@@ -409,9 +426,23 @@ fun MojibVoiceRoot(viewModel: MainViewModel) {
                                                     requestNotificationPermissionIfNeeded()
                                                     toggleFloatingOverlay()
                                                 },
-                                                onPlayVoice = { viewModel.playVoice(it) },
+                                                onRequestOverlayPermission = { CompatibilityManager.openOverlaySettings(context) },
+                                                onRequestNotificationPermission = { requestNotificationPermissionIfNeeded() },
+                                                onOpenBatterySettings = { CompatibilityManager.openBatteryOptimizationSettings(context) },
+                                                onOpenCompatibility = {
+                                                    viewModel.refreshCapabilities()
+                                                    navController.navigate(MojibRoutes.COMPATIBILITY)
+                                                },
+                                                onPlayVoice = { viewModel.toggleOrPlayVoice(it) },
                                                 onOpenLibrary = { navigateToTab(MojibRoutes.LIBRARY) },
+                                                onOpenPlaylists = { navigateToTab(MojibRoutes.PLAYLISTS) },
                                                 onOpenOverlaySettings = { navigateToTab(MojibRoutes.POPUP) },
+                                                onOpenTheme = { navController.navigate(MojibRoutes.THEME) },
+                                                onOpenSettings = { navigateToTab(MojibRoutes.SETTINGS) },
+                                                onOpenUpdateDialog = { showUpdateDialog = true },
+                                                onOpenUpdateServerSetup = { showUpdateServerDialog = true },
+                                                onOpenYouTube = { CompatibilityManager.openYouTubeChannel(context) },
+                                                onOpenFacebook = { CompatibilityManager.openFacebookCommunity(context) },
                                                 onOpenTelegram = { CompatibilityManager.openTelegramCommunity(context) },
                                                 onOpenAbout = { navController.navigate(MojibRoutes.ABOUT) }
                                             )
@@ -433,7 +464,7 @@ fun MojibVoiceRoot(viewModel: MainViewModel) {
                                                 onRemoveImageForVoice = viewModel::removeThumbnailFromVoice,
                                                 onCreateCategory = { name, color -> viewModel.createCategory(name, color) },
                                                 onDeleteCategory = viewModel::deleteCategory,
-                                                onPlayVoice = { v, list -> viewModel.playVoice(v, list) },
+                                                onPlayVoice = { v, list -> viewModel.toggleOrPlayVoice(v, list) },
                                                 onToggleFavorite = viewModel::toggleFavorite,
                                                 onDuplicateVoice = viewModel::duplicateVoice,
                                                 onDeleteVoice = viewModel::deleteVoice,
@@ -483,6 +514,7 @@ fun MojibVoiceRoot(viewModel: MainViewModel) {
                                                 profiles = profiles,
                                                 history = history,
                                                 storageStats = storageStats,
+                                                updateState = updateState,
                                                 onSwitchProfile = viewModel::switchProfile,
                                                 onCreateProfile = viewModel::createProfile,
                                                 onDeleteProfile = viewModel::deleteProfile,
@@ -495,12 +527,17 @@ fun MojibVoiceRoot(viewModel: MainViewModel) {
                                                 onSetRememberLastPlayed = viewModel::setRememberLastPlayed,
                                                 onSetLowRamMode = viewModel::setLowRamMode,
                                                 onSetBatteryFriendlyService = viewModel::setBatteryFriendlyService,
+                                                onSetAutoCheckUpdates = viewModel::setAutoCheckUpdates,
+                                                onCheckUpdatesNow = { viewModel.checkForUpdates() },
+                                                onOpenUpdateServerSetup = { showUpdateServerDialog = true },
                                                 onOpenTheme = { navController.navigate(MojibRoutes.THEME) },
                                                 onOpenCompatibility = {
                                                     viewModel.refreshCapabilities()
                                                     navController.navigate(MojibRoutes.COMPATIBILITY)
                                                 },
                                                 onOpenAbout = { navController.navigate(MojibRoutes.ABOUT) },
+                                                onOpenYouTube = { CompatibilityManager.openYouTubeChannel(context) },
+                                                onOpenFacebook = { CompatibilityManager.openFacebookCommunity(context) },
                                                 onOpenTelegram = { CompatibilityManager.openTelegramCommunity(context) }
                                             )
                                         }
@@ -542,6 +579,8 @@ fun MojibVoiceRoot(viewModel: MainViewModel) {
                                         composable(MojibRoutes.ABOUT) {
                                             AboutDeveloperScreen(
                                                 onBack = { navController.popBackStack() },
+                                                onOpenYouTube = { CompatibilityManager.openYouTubeChannel(context) },
+                                                onOpenFacebook = { CompatibilityManager.openFacebookCommunity(context) },
                                                 onOpenTelegram = { CompatibilityManager.openTelegramCommunity(context) }
                                             )
                                         }
@@ -597,6 +636,42 @@ fun MojibVoiceRoot(viewModel: MainViewModel) {
 
             if (showJsonGuide) {
                 JsonManifestGuideDialog(onDismiss = { showJsonGuide = false })
+            }
+
+            if (showUpdateDialog && availableUpdate != null) {
+                UpdateAvailableDialog(
+                    info = availableUpdate,
+                    onDownload = {
+                        CompatibilityManager.openExternalUrl(context, availableUpdate.downloadUrl)
+                        if (!availableUpdate.forceUpdate) showUpdateDialog = false
+                    },
+                    onDismiss = { showUpdateDialog = false }
+                )
+            }
+
+            if (showUpdateServerDialog) {
+                UpdateServerSetupDialog(
+                    currentUrl = prefs.updateServerUrl,
+                    onSaveAndCheck = { url ->
+                        viewModel.saveUpdateServerAndCheck(url)
+                        showUpdateServerDialog = false
+                    },
+                    onDismiss = { showUpdateServerDialog = false }
+                )
+            }
+
+            if (!showSplash && prefs.onboardingCompleted && !prefs.youtubePromptDismissed && !youtubePromptShownThisSession) {
+                YouTubeSubscribePromptDialog(
+                    onSubscribe = {
+                        youtubePromptShownThisSession = true
+                        viewModel.dismissYoutubePrompt()
+                        CompatibilityManager.openYouTubeChannel(context)
+                    },
+                    onDismiss = {
+                        youtubePromptShownThisSession = true
+                        viewModel.dismissYoutubePrompt()
+                    }
+                )
             }
         }
     }

@@ -1,8 +1,10 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -352,10 +354,10 @@ fun VoiceLibraryScreen(
             }
         } else if (viewMode == LibraryViewMode.GRID) {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 156.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 104.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                columns = GridCells.Adaptive(minSize = 104.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 104.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier.fillMaxSize()
             ) {
                 items(filtered, key = { it.id }) { voice ->
@@ -482,6 +484,7 @@ fun VoiceLibraryScreen(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun VoiceGridCard(
     voice: VoiceItemEntity,
@@ -497,90 +500,83 @@ private fun VoiceGridCard(
 ) {
     var showMenu by remember { mutableStateOf(false) }
 
-    GlassCard(
-        shape = RoundedCornerShape(20.dp),
-        accentGlow = if (isPlaying) MaterialTheme.colorScheme.primary else null,
-        contentPadding = PaddingValues(10.dp),
-        onClick = onPlay
-    ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            VoiceThumbnail(
-                thumbnailPath = voice.thumbnailPath,
-                iconName = voice.iconName,
-                title = voice.title,
-                size = 136.dp,
-                cornerRadius = 14.dp,
-                isPlaying = isPlaying,
+    Box {
+        GlassCard(
+            shape = RoundedCornerShape(16.dp),
+            accentGlow = if (isPlaying) MaterialTheme.colorScheme.primary else null,
+            contentPadding = PaddingValues(6.dp),
+            modifier = Modifier.combinedClickable(
+                onClick = onPlay,
+                onLongClick = { showMenu = true }
+            )
+        ) {
+            Box(modifier = Modifier.fillMaxWidth()) {
+                VoiceThumbnail(
+                    thumbnailPath = voice.thumbnailPath,
+                    iconName = voice.iconName,
+                    title = voice.title,
+                    size = 96.dp,
+                    cornerRadius = 12.dp,
+                    isPlaying = isPlaying,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(1f)
+                )
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(3.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .clickable(onClick = onToggleFavorite),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = if (voice.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
+                        contentDescription = "Favorite ${voice.title}",
+                        tint = if (voice.isFavorite) FavoriteGold else Color.White.copy(alpha = 0.8f),
+                        modifier = Modifier.size(14.dp)
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color.Black.copy(alpha = 0.68f),
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(4.dp)
+                ) {
+                    Text(
+                        text = voice.format,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(5.dp))
+            Text(
+                text = voice.title,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .aspectRatio(1.1f)
+                    .padding(horizontal = 2.dp)
             )
-            // Quick Favorite toggle
-            IconButton(
-                onClick = onToggleFavorite,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .background(Color.Black.copy(alpha = 0.45f), CircleShape)
-            ) {
-                Icon(
-                    imageVector = if (voice.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
-                    contentDescription = "Favorite ${voice.title}",
-                    tint = if (voice.isFavorite) FavoriteGold else Color.White,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-            // Format badge
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = Color.Black.copy(alpha = 0.65f),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(6.dp)
-            ) {
-                Text(
-                    text = voice.format,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
-                )
-            }
         }
-        Spacer(modifier = Modifier.height(8.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = voice.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = "${FormatUtils.formatDuration(voice.durationMs)} • ${FormatUtils.formatFileSize(voice.fileSizeBytes)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1
-                )
-            }
-            Box {
-                IconButton(onClick = { showMenu = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "More options", tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                VoiceOverflowMenu(
-                    expanded = showMenu,
-                    onDismiss = { showMenu = false },
-                    onPickImage = onPickImage,
-                    onEdit = onEdit,
-                    onAddToPlaylist = onAddToPlaylist,
-                    onDuplicate = onDuplicate,
-                    onShowInfo = onShowInfo,
-                    onDelete = onDelete
-                )
-            }
-        }
+        VoiceOverflowMenu(
+            expanded = showMenu,
+            onDismiss = { showMenu = false },
+            onPickImage = onPickImage,
+            onEdit = onEdit,
+            onAddToPlaylist = onAddToPlaylist,
+            onDuplicate = onDuplicate,
+            onShowInfo = onShowInfo,
+            onDelete = onDelete
+        )
     }
 }
 

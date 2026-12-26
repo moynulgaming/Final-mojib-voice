@@ -39,20 +39,30 @@ import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.SentimentSatisfied
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -72,15 +82,18 @@ import com.example.R
 import com.example.audio.FormatUtils
 import com.example.audio.ImportResult
 import com.example.audio.PlaybackState
+import com.example.system.AppUpdateInfo
 import com.example.ui.theme.CyberBlue
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.EmeraldPulse
+import com.example.ui.theme.FacebookBlue
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassSurface
 import com.example.ui.theme.LocalMojibVisualConfig
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.TelegramBlue
+import com.example.ui.theme.YouTubeRed
 import java.io.File
 
 object VoiceIconCatalog {
@@ -548,6 +561,355 @@ fun JsonManifestGuideDialog(onDismiss: () -> Unit) {
         },
         confirmButton = {
             TextButton(onClick = onDismiss) { Text("Got it") }
+        }
+    )
+}
+
+@Composable
+fun YouTubeSubscribeCard(
+    onOpenYouTube: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    GlassCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("youtube_subscribe_card"),
+        accentGlow = YouTubeRed,
+        contentPadding = PaddingValues(14.dp),
+        onClick = onOpenYouTube
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(YouTubeRed),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PlayCircle,
+                    contentDescription = "YouTube channel logo",
+                    tint = Color.White,
+                    modifier = Modifier.size(26.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Subscribe @brain_checkerBD",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "Watch tutorials, updates & new voice packs on YouTube",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = YouTubeRed
+            ) {
+                Text(
+                    text = "Subscribe",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.White,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun FacebookCommunityCard(
+    onOpenFacebook: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    GlassCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("facebook_community_card"),
+        accentGlow = FacebookBlue,
+        contentPadding = PaddingValues(14.dp),
+        onClick = onOpenFacebook
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(FacebookBlue),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Groups,
+                    contentDescription = "Facebook community logo",
+                    tint = Color.White,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Facebook Community",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White,
+                    maxLines = 1
+                )
+                Text(
+                    text = "Join our Brain Checker Facebook group",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = FacebookBlue.copy(alpha = 0.2f),
+                border = BorderStroke(1.dp, FacebookBlue.copy(alpha = 0.6f))
+            ) {
+                Text(
+                    text = "Join",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = FacebookBlue,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun UpdateAvailableBanner(
+    info: AppUpdateInfo,
+    onOpenUpdate: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    GlassCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("update_available_banner"),
+        accentGlow = EmeraldPulse,
+        contentPadding = PaddingValues(14.dp),
+        onClick = onOpenUpdate
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(EmeraldPulse.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.SystemUpdate,
+                    contentDescription = "Update available",
+                    tint = EmeraldPulse,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Update v${info.latestVersionName} Available!",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = EmeraldPulse,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = info.title,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = EmeraldPulse
+            ) {
+                Text(
+                    text = "Update",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color.Black,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun UpdateAvailableDialog(
+    info: AppUpdateInfo,
+    onDownload: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = { if (!info.forceUpdate) onDismiss() },
+        containerColor = GlassSurface,
+        icon = { Icon(Icons.Filled.SystemUpdate, contentDescription = null, tint = EmeraldPulse) },
+        title = {
+            Text("${info.title} (v${info.latestVersionName})", style = MaterialTheme.typography.titleLarge)
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = info.notes,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Tap Update Now to open the download page in your browser.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = EmeraldPulse
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = onDownload,
+                colors = ButtonDefaults.buttonColors(containerColor = EmeraldPulse, contentColor = Color.Black)
+            ) {
+                Text("Update Now", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            if (!info.forceUpdate) {
+                TextButton(onClick = onDismiss) { Text("Later") }
+            }
+        }
+    )
+}
+
+@Composable
+fun YouTubeSubscribePromptDialog(
+    onSubscribe: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = GlassSurface,
+        icon = {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(YouTubeRed),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Filled.PlayCircle, contentDescription = null, tint = Color.White, modifier = Modifier.size(34.dp))
+            }
+        },
+        title = {
+            Text("Subscribe to Brain Checker!", style = MaterialTheme.typography.titleLarge)
+        },
+        text = {
+            Text(
+                "Support 𝐦𝐨𝐲𝐧𝐮𝐥 𝐠𝐚𝐦𝐢𝐧𝐠 by subscribing to @brain_checkerBD on YouTube for new voice packs, tutorials, and app updates!",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        confirmButton = {
+            Button(
+                onClick = onSubscribe,
+                colors = ButtonDefaults.buttonColors(containerColor = YouTubeRed, contentColor = Color.White)
+            ) {
+                Text("Subscribe", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Maybe Later") }
+        }
+    )
+}
+
+@Composable
+fun UpdateServerSetupDialog(
+    currentUrl: String,
+    onSaveAndCheck: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var urlText by remember(currentUrl) { mutableStateOf(currentUrl) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = GlassSurface,
+        title = { Text("Online Update Server", style = MaterialTheme.typography.titleLarge) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    "Paste the direct HTTPS link to your hosted update.json file (for example, your GitHub raw update.json URL). Whenever you bump latest_version_code on the server, an Update banner automatically appears inside the app!",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = urlText,
+                    onValueChange = { urlText = it },
+                    label = { Text("update.json HTTPS URL") },
+                    placeholder = { Text("https://raw.githubusercontent.com/.../update.json") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color.Black.copy(alpha = 0.6f),
+                    border = BorderStroke(1.dp, GlassBorder)
+                ) {
+                    Text(
+                        text = """
+{
+  "latest_version_code": 2,
+  "latest_version_name": "1.1",
+  "update_title": "New Update!",
+  "update_notes": "What's new...",
+  "download_url": "https://t.me/Brain_Checker",
+  "force_update": false
+}
+                        """.trimIndent(),
+                        fontFamily = MonoFontFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ElectricCyan,
+                        modifier = Modifier.padding(10.dp)
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onSaveAndCheck(urlText) },
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = Color.Black
+                )
+            ) {
+                Text("Save & Check", fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
         }
     )
 }

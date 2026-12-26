@@ -27,12 +27,16 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.ui.components.BrandLogoImage
+import com.example.ui.components.FacebookCommunityCard
 import com.example.ui.components.GlassCard
 import com.example.ui.components.TelegramCommunityCard
+import com.example.ui.components.YouTubeSubscribeCard
 
 @Composable
 fun AboutDeveloperScreen(
     onBack: () -> Unit,
+    onOpenYouTube: () -> Unit,
+    onOpenFacebook: () -> Unit,
     onOpenTelegram: () -> Unit
 ) {
     LazyColumn(
@@ -95,7 +99,11 @@ fun AboutDeveloperScreen(
         }
 
         item {
-            TelegramCommunityCard(onOpenTelegram = onOpenTelegram)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                YouTubeSubscribeCard(onOpenYouTube = onOpenYouTube)
+                FacebookCommunityCard(onOpenFacebook = onOpenFacebook)
+                TelegramCommunityCard(onOpenTelegram = onOpenTelegram)
+            }
         }
 
         item {
@@ -105,6 +113,8 @@ fun AboutDeveloperScreen(
                 CreditLine("App Name", "𝐦𝐨𝐣𝐢𝐛 𝐯𝐨𝐢𝐜𝐞")
                 CreditLine("Developer", "𝐦𝐨𝐲𝐧𝐮𝐥 𝐠𝐚𝐦𝐢𝐧𝐠")
                 CreditLine("Community", "Brain Checker")
+                CreditLine("YouTube", "@brain_checkerBD")
+                CreditLine("Facebook", "Brain Checker Group")
                 CreditLine("Telegram", "https://t.me/Brain_Checker")
                 CreditLine("Architecture", "Offline-first Room + DataStore")
             }

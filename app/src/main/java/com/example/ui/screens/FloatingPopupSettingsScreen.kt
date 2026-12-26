@@ -200,32 +200,45 @@ fun FloatingPopupSettingsScreen(
                             Text("Mojib Voice", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                             Text("–  ✕", style = MaterialTheme.typography.labelMedium, color = primary)
                         }
-                        val previewItems = voices.take(2)
+                        val previewItems = voices.take(6)
                         if (previewItems.isEmpty()) {
                             Text(
-                                "Your imported voices & thumbnails will appear here for one-tap playback.",
+                                "Your imported voices & thumbnails will appear here in a compact rounded-square grid for one-tap playback.",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         } else {
-                            previewItems.forEach { v ->
-                                Surface(
-                                    shape = RoundedCornerShape(12.dp),
-                                    color = Color.White.copy(alpha = 0.08f),
-                                    onClick = { onPlayPreviewVoice(v) }
+                            previewItems.chunked(3).forEach { rowItems ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(8.dp)
-                                    ) {
-                                        if (prefs.popupShowThumbnails) {
-                                            VoiceThumbnail(v.thumbnailPath, v.iconName, v.title, size = 34.dp, cornerRadius = 8.dp)
-                                            Spacer(modifier = Modifier.width(8.dp))
+                                    rowItems.forEach { v ->
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = Color.White.copy(alpha = 0.08f),
+                                            onClick = { onPlayPreviewVoice(v) },
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Column(
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                modifier = Modifier.padding(6.dp)
+                                            ) {
+                                                if (prefs.popupShowThumbnails) {
+                                                    VoiceThumbnail(v.thumbnailPath, v.iconName, v.title, size = 48.dp, cornerRadius = 10.dp)
+                                                    Spacer(modifier = Modifier.height(4.dp))
+                                                }
+                                                Text(
+                                                    v.title,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
                                         }
-                                        Text(v.title, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                        Icon(Icons.Filled.PlayArrow, contentDescription = null, tint = primary, modifier = Modifier.size(18.dp))
+                                    }
+                                    repeat(3 - rowItems.size) {
+                                        Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
                             }

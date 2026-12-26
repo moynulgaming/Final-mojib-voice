@@ -17,6 +17,8 @@ val NeonViolet = Color(0xFFB388FF)
 val CyberBlue = Color(0xFF448AFF)
 val EmeraldPulse = Color(0xFF00E676)
 val TelegramBlue = Color(0xFF2AABEE)
+val YouTubeRed = Color(0xFFFF0033)
+val FacebookBlue = Color(0xFF1877F2)
 
 // Semantic Status
 val StatusActive = Color(0xFF00E676)

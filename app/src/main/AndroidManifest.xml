@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <!-- Online update check (normal install-time permission) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <!-- Optional foreground playback and floating popup permissions -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -12,6 +15,8 @@
     <queries>
         <package android:name="org.telegram.messenger" />
         <package android:name="org.telegram.messenger.web" />
+        <package android:name="com.google.android.youtube" />
+        <package android:name="com.facebook.katana" />
         <package android:name="moe.shizuku.privileged.api" />
         <package android:name="com.topjohnwu.magisk" />
         <package android:name="me.weishu.kernelsu" />

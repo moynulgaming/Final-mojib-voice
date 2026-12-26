@@ -51,15 +51,21 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.audio.FormatUtils
 import com.example.data.local.PlaybackHistoryEntity
 import com.example.data.local.VoiceProfileEntity
 import com.example.data.prefs.AppPreferences
 import com.example.data.repo.StorageStats
+import com.example.system.UpdateCheckState
+import com.example.ui.components.FacebookCommunityCard
 import com.example.ui.components.GlassCard
 import com.example.ui.components.TelegramCommunityCard
+import com.example.ui.components.YouTubeSubscribeCard
+import com.example.ui.theme.EmeraldPulse
 import com.example.ui.theme.GlassSurface
 import com.example.ui.theme.StatusError
+import androidx.compose.material.icons.filled.SystemUpdate
 
 @Composable
 fun AppSettingsScreen(
@@ -67,6 +73,7 @@ fun AppSettingsScreen(
     profiles: List<VoiceProfileEntity>,
     history: List<PlaybackHistoryEntity>,
     storageStats: StorageStats,
+    updateState: UpdateCheckState,
     onSwitchProfile: (Long) -> Unit,
     onCreateProfile: (String, String, String) -> Unit,
     onDeleteProfile: (VoiceProfileEntity) -> Unit,
@@ -79,9 +86,14 @@ fun AppSettingsScreen(
     onSetRememberLastPlayed: (Boolean) -> Unit,
     onSetLowRamMode: (Boolean) -> Unit,
     onSetBatteryFriendlyService: (Boolean) -> Unit,
+    onSetAutoCheckUpdates: (Boolean) -> Unit,
+    onCheckUpdatesNow: () -> Unit,
+    onOpenUpdateServerSetup: () -> Unit,
     onOpenTheme: () -> Unit,
     onOpenCompatibility: () -> Unit,
     onOpenAbout: () -> Unit,
+    onOpenYouTube: () -> Unit,
+    onOpenFacebook: () -> Unit,
     onOpenTelegram: () -> Unit
 ) {
     var showCreateProfileDialog by remember { mutableStateOf(false) }
@@ -265,6 +277,44 @@ fun AppSettingsScreen(
             }
         }
 
+        // Online App Update Server
+        item {
+            val statusText = when (updateState) {
+                is UpdateCheckState.Checking -> "Checking online server..."
+                is UpdateCheckState.UpdateAvailable -> "Update v${updateState.info.latestVersionName} available!"
+                is UpdateCheckState.UpToDate -> "Up to date (v${BuildConfig.VERSION_NAME})"
+                is UpdateCheckState.NoServerConfigured -> "Server URL not set yet"
+                is UpdateCheckState.Error -> updateState.message
+                UpdateCheckState.Idle -> if (prefs.updateServerUrl.isBlank()) "Server URL not set yet" else "Installed: v${BuildConfig.VERSION_NAME}"
+            }
+            GlassCard(
+                accentGlow = if (updateState is UpdateCheckState.UpdateAvailable) EmeraldPulse else MaterialTheme.colorScheme.primary
+            ) {
+                Text("Online Update Server", style = MaterialTheme.typography.titleMedium, color = Color.White)
+                Spacer(modifier = Modifier.height(6.dp))
+                SettingsNavRow(
+                    icon = Icons.Filled.SystemUpdate,
+                    title = "Update Server URL",
+                    subtitle = statusText,
+                    onClick = onOpenUpdateServerSetup
+                )
+                SettingSwitchRow(
+                    title = "Auto-Check Updates",
+                    subtitle = "Show an Update banner automatically when you publish a new version",
+                    checked = prefs.autoCheckUpdates,
+                    onCheckedChange = onSetAutoCheckUpdates
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    TextButton(onClick = onCheckUpdatesNow) {
+                        Text("Check Now")
+                    }
+                    TextButton(onClick = onOpenUpdateServerSetup) {
+                        Text("Configure Server")
+                    }
+                }
+            }
+        }
+
         // Sub-screens Navigation
         item {
             GlassCard {
@@ -290,7 +340,11 @@ fun AppSettingsScreen(
         }
 
         item {
-            TelegramCommunityCard(onOpenTelegram = onOpenTelegram)
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                YouTubeSubscribeCard(onOpenYouTube = onOpenYouTube)
+                FacebookCommunityCard(onOpenFacebook = onOpenFacebook)
+                TelegramCommunityCard(onOpenTelegram = onOpenTelegram)
+            }
         }
     }
 

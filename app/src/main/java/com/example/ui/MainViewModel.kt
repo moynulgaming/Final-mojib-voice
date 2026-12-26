@@ -20,8 +20,10 @@ import com.example.data.prefs.LibraryViewMode
 import com.example.data.prefs.PopupThemeStyle
 import com.example.data.repo.StorageStats
 import com.example.service.FloatingVoiceService
+import com.example.system.AppUpdateChecker
 import com.example.system.CompatibilityManager
 import com.example.system.SystemCapabilitySnapshot
+import com.example.system.UpdateCheckState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -102,8 +104,56 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _storageStats = MutableStateFlow(StorageStats(0, 0, 0, 0, 0))
     val storageStats: StateFlow<StorageStats> = _storageStats.asStateFlow()
 
+    private val _updateState = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
+    val updateState: StateFlow<UpdateCheckState> = _updateState.asStateFlow()
+
     init {
         refreshStorageStats()
+        viewModelScope.launch {
+            preferences.collect { p ->
+                if (_updateState.value is UpdateCheckState.Idle && p.autoCheckUpdates && p.updateServerUrl.isNotBlank()) {
+                    checkForUpdates(p.updateServerUrl, silentIfUpToDate = true)
+                }
+            }
+        }
+    }
+
+    fun checkForUpdates(urlOverride: String? = null, silentIfUpToDate: Boolean = false) {
+        val url = (urlOverride ?: preferences.value.updateServerUrl).trim()
+        viewModelScope.launch {
+            _updateState.value = UpdateCheckState.Checking
+            val result = AppUpdateChecker.check(url)
+            _updateState.value = result
+            if (!silentIfUpToDate) {
+                when (result) {
+                    is UpdateCheckState.NoServerConfigured ->
+                        _toast.value = UiToast.Error("Add your online update.json server URL first")
+                    is UpdateCheckState.UpToDate ->
+                        _toast.value = UiToast.Success("You're on the latest version (v${result.currentVersionName})")
+                    is UpdateCheckState.UpdateAvailable ->
+                        _toast.value = UiToast.Success("Update available: v${result.info.latestVersionName}")
+                    is UpdateCheckState.Error ->
+                        _toast.value = UiToast.Error("Update check failed: ${result.message}")
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    fun saveUpdateServerAndCheck(url: String) {
+        viewModelScope.launch {
+            val trimmed = url.trim()
+            prefsRepo.setUpdateServerUrl(trimmed)
+            checkForUpdates(trimmed, silentIfUpToDate = false)
+        }
+    }
+
+    fun setAutoCheckUpdates(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setAutoCheckUpdates(enabled) }
+    }
+
+    fun dismissYoutubePrompt() {
+        viewModelScope.launch { prefsRepo.setYoutubePromptDismissed(true) }
     }
 
     fun clearToast() { _toast.value = null }
@@ -339,6 +389,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val index = list.indexOfFirst { it.id == voice.id }.coerceAtLeast(0)
         player.playVoice(voice, list, index)
     }
+
+    fun toggleOrPlayVoice(voice: VoiceItemEntity, queue: List<VoiceItemEntity> = voices.value) {
+        val list = queue.ifEmpty { listOf(voice) }
+        player.toggleOrPlayVoice(voice, list)
+    }
+
+    fun toggleMute() = player.toggleMute()
 
     fun playPlaylist(playlistId: Long) {
         viewModelScope.launch {

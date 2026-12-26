@@ -59,7 +59,10 @@ data class AppPreferences(
     val popupAutoHideAfterPlay: Boolean = false,
     val popupCollapsedByDefault: Boolean = true,
     val libraryViewMode: LibraryViewMode = LibraryViewMode.GRID,
-    val librarySortMode: LibrarySortMode = LibrarySortMode.NEWEST
+    val librarySortMode: LibrarySortMode = LibrarySortMode.NEWEST,
+    val updateServerUrl: String = "",
+    val autoCheckUpdates: Boolean = true,
+    val youtubePromptDismissed: Boolean = false
 )
 
 class AppPreferencesRepository(private val context: Context) {
@@ -86,6 +89,9 @@ class AppPreferencesRepository(private val context: Context) {
         val POPUP_COLLAPSED = booleanPreferencesKey("popup_collapsed")
         val LIBRARY_VIEW_MODE = stringPreferencesKey("library_view_mode")
         val LIBRARY_SORT_MODE = stringPreferencesKey("library_sort_mode")
+        val UPDATE_SERVER_URL = stringPreferencesKey("update_server_url")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+        val YOUTUBE_PROMPT_DISMISSED = booleanPreferencesKey("youtube_prompt_dismissed")
     }
 
     val preferences: Flow<AppPreferences> = context.dataStore.data.map { prefs ->
@@ -119,7 +125,10 @@ class AppPreferencesRepository(private val context: Context) {
             }.getOrDefault(LibraryViewMode.GRID),
             librarySortMode = runCatching {
                 LibrarySortMode.valueOf(prefs[Keys.LIBRARY_SORT_MODE] ?: LibrarySortMode.NEWEST.name)
-            }.getOrDefault(LibrarySortMode.NEWEST)
+            }.getOrDefault(LibrarySortMode.NEWEST),
+            updateServerUrl = prefs[Keys.UPDATE_SERVER_URL] ?: "",
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+            youtubePromptDismissed = prefs[Keys.YOUTUBE_PROMPT_DISMISSED] ?: false
         )
     }
 
@@ -206,5 +215,17 @@ class AppPreferencesRepository(private val context: Context) {
 
     suspend fun setLibrarySortMode(mode: LibrarySortMode) = context.dataStore.edit {
         it[Keys.LIBRARY_SORT_MODE] = mode.name
+    }
+
+    suspend fun setUpdateServerUrl(url: String) = context.dataStore.edit {
+        it[Keys.UPDATE_SERVER_URL] = url.trim()
+    }
+
+    suspend fun setAutoCheckUpdates(enabled: Boolean) = context.dataStore.edit {
+        it[Keys.AUTO_CHECK_UPDATES] = enabled
+    }
+
+    suspend fun setYoutubePromptDismissed(dismissed: Boolean) = context.dataStore.edit {
+        it[Keys.YOUTUBE_PROMPT_DISMISSED] = dismissed
     }
 }

@@ -114,6 +114,41 @@ object CompatibilityManager {
             .onFailure { runCatching { context.startActivity(fallbackIntent) } }
     }
 
+    fun openYouTubeChannel(context: Context, url: String = "https://www.youtube.com/@brain_checkerBD") {
+        val ytIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            setPackage("com.google.android.youtube")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val fallbackIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(ytIntent) }
+            .onFailure { runCatching { context.startActivity(fallbackIntent) } }
+    }
+
+    fun openFacebookCommunity(context: Context, url: String = "https://www.facebook.com/share/g/1KamZ4zNFc/") {
+        val fbIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            setPackage("com.facebook.katana")
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val fallbackIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { context.startActivity(fbIntent) }
+            .onFailure { runCatching { context.startActivity(fallbackIntent) } }
+    }
+
+    fun openExternalUrl(context: Context, url: String) {
+        val normalized = if (url.startsWith("http://", true) || url.startsWith("https://", true)) {
+            url
+        } else {
+            "https://$url"
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(normalized))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(intent) }
+    }
+
     fun inspect(context: Context): SystemCapabilitySnapshot {
         val overlay = canDrawOverlays(context)
         val notif = hasNotificationPermission(context)
